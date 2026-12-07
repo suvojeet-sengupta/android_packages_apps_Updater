@@ -69,7 +69,9 @@ class UpdatesViewModel(
         viewModelScope.launch {
             repository.observeLocalUpdates().collect { updates ->
                 _uiState.update { it.copy(updates = updates) }
-                if (updates.any { it.isAvailableOnline }) {
+                // The screen shows downloaded and installing updates too,
+                // not only ones from the feed.
+                if (updates.isNotEmpty()) {
                     loadChangelog()
                 }
             }
@@ -100,7 +102,7 @@ class UpdatesViewModel(
                     appStateRepository.setLastCheckedTimestamp(fetchedAt)
                 }
                 _uiState.update { it.copy(isCheckingForUpdates = false) }
-                if (_uiState.value.updates.any { it.isAvailableOnline }) {
+                if (_uiState.value.updates.isNotEmpty()) {
                     loadChangelog()
                 }
             } catch (e: Exception) {
