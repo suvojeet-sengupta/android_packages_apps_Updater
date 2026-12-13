@@ -91,6 +91,11 @@
     <string name="device_status_last_checked">Last checked</string>
     <string name="rom_info_title">About this ROM</string>
     <string name="rom_info_maintainer">Maintainer</string>
+    <string name="changelog_view_summary">Read the full changelog</string>
+    <string name="update_details_title">Update details</string>
+    <string name="update_download_size">Download size</string>
+    <string name="update_install_type">Installation</string>
+    <string name="update_progress_percent"><xliff:g id="percent" example="42">%1$d</xliff:g>%%</string>
     <string name="rom_info_maintained_by">Maintained by %1$s</string>
     <string name="rom_info_donate">Donate</string>
     <string name="rom_info_installed_build">Installed build: %1$s</string>

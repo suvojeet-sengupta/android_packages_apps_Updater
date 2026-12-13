@@ -36,6 +36,9 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Android
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
@@ -45,6 +48,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -91,6 +95,7 @@ import net.pixelos.ota.updates.state.ProgressState
 import net.pixelos.ota.updates.state.UpdateItemState
 import net.pixelos.ota.util.StringUtil
 import java.util.Date
+import kotlin.math.roundToInt
 
 private val ContentMaxWidth = 560.dp
 private val HorizontalPadding = 24.dp
@@ -101,6 +106,10 @@ private val CardPadding = 20.dp
 private val CardSpacing = 16.dp
 private val RowIconContainerSize = 40.dp
 private val RowIconSize = 20.dp
+private val HeroIconContainerSize = 56.dp
+private val HeroIconSize = 28.dp
+// Dates and captions under a title, a step quieter than the title itself.
+private const val SecondaryTextAlpha = 0.8f
 
 @Composable
 fun SystemUpdateScreen(
@@ -268,88 +277,174 @@ private fun UpdateDetails(
     val changelogMarkdown = (changelogState as? ChangelogState.Loaded)
         ?.markdown
         ?.takeIf { it.isNotEmpty() }
-    val buildLabel = "${item.buildVersion} • ${item.buildDate}"
     val showsInstallInfo = item.progress == null &&
             item.actions.primary.type in setOf(
         UpdateActionType.START_DOWNLOAD,
         UpdateActionType.START_INSTALL,
     )
+    // Anything but a plain full install means the update can't simply be
+    // applied here, so that row is drawn as a warning.
+    val installNoteIsWarning = item.installNote != R.string.list_full_install
 
-    // One card per offered update, styled like the ROM info card below it.
-    // The changelog sits behind a button so a long one doesn't push the
-    // update details and actions off the screen.
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(CardCornerRadius),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Column(modifier = Modifier.padding(CardPadding)) {
-            item.progress?.let { progress ->
-                UpdateProgress(progress)
-                Spacer(modifier = Modifier.height(20.dp))
-            }
+    Column(modifier = modifier.fillMaxWidth()) {
+        UpdateHeroCard(item)
 
-            Text(
-                text = buildLabel,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            if (showsInstallInfo && item.fileSize.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.list_update_size, item.fileSize),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-
-            when (changelogState) {
-                ChangelogState.Idle -> Unit
-                ChangelogState.Loading ->
-                    ChangelogStatusText(stringResource(R.string.changelog_loading))
-                ChangelogState.Error -> ChangelogStatusText(
-                    text = stringResource(R.string.changelog_failed),
-                    isError = true,
-                )
+        // The changelog sits behind a row so a long one doesn't push the
+        // update details and actions off the screen.
+        InfoCard(
+            modifier = Modifier.padding(top = CardSpacing),
+            title = stringResource(R.string.update_details_title),
+        ) {
+            val changelogSubtitle = when (changelogState) {
+                ChangelogState.Idle -> null
+                ChangelogState.Loading -> stringResource(R.string.changelog_loading)
+                ChangelogState.Error -> stringResource(R.string.changelog_failed)
                 is ChangelogState.Loaded -> if (changelogMarkdown == null) {
-                    ChangelogStatusText(stringResource(R.string.changelog_empty))
+                    stringResource(R.string.changelog_empty)
                 } else {
-                    ChangelogButton(
-                        onClick = { showChangelog = true },
-                        modifier = Modifier.padding(top = 16.dp),
-                    )
+                    stringResource(R.string.changelog_view_summary)
                 }
             }
+            changelogSubtitle?.let {
+                CardRow(
+                    icon = Icons.Outlined.Description,
+                    title = stringResource(R.string.changelog_sheet_title),
+                    subtitle = it,
+                    onClick = if (changelogMarkdown != null) {
+                        { showChangelog = true }
+                    } else {
+                        null
+                    },
+                    trailingIcon = if (changelogMarkdown != null) {
+                        Icons.AutoMirrored.Outlined.KeyboardArrowRight
+                    } else {
+                        null
+                    },
+                )
+            }
+            if (showsInstallInfo && item.fileSize.isNotEmpty()) {
+                CardRow(
+                    icon = Icons.Outlined.Download,
+                    title = stringResource(R.string.update_download_size),
+                    subtitle = item.fileSize,
+                )
+            }
+            if (item.androidUpdateInfo.isNotEmpty()) {
+                CardRow(
+                    icon = Icons.Outlined.Android,
+                    title = stringResource(R.string.device_status_android_version),
+                    subtitle = item.androidUpdateInfo,
+                )
+            }
+            if (item.securityUpdate.isNotEmpty()) {
+                CardRow(
+                    icon = Icons.Outlined.Security,
+                    title = stringResource(R.string.device_status_security_update),
+                    subtitle = item.securityUpdate,
+                )
+            }
+            CardRow(
+                icon = if (installNoteIsWarning) {
+                    Icons.Outlined.ErrorOutline
+                } else {
+                    Icons.Outlined.CheckCircle
+                },
+                title = stringResource(R.string.update_install_type),
+                subtitle = stringResource(item.installNote, stringResource(R.string.brand_name)),
+                warning = installNoteIsWarning,
+            )
+        }
 
-            if (showsInstallInfo) {
-                Row(
-                    modifier = Modifier.padding(top = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = stringResource(R.string.metered_warning_footnote),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 8.dp),
-                    )
-                }
+        if (showsInstallInfo) {
+            Row(
+                modifier = Modifier.padding(start = 8.dp, top = 12.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.metered_warning_footnote),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
             }
         }
     }
 
     if (showChangelog && changelogMarkdown != null) {
         ChangelogBottomSheet(
-            subtitle = buildLabel,
+            subtitle = "${item.buildVersion} • ${item.buildDate}",
             markdown = changelogMarkdown,
             onDismiss = { showChangelog = false },
         )
+    }
+}
+
+/**
+ * The offered build at a glance, in the theme's accent colour so it stands
+ * apart from the plain cards under it, with the download progress inside.
+ */
+@Composable
+private fun UpdateHeroCard(item: UpdateItemState) {
+    val contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(CardCornerRadius),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = contentColor,
+    ) {
+        Column(modifier = Modifier.padding(CardPadding)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(HeroIconContainerSize)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.SystemUpdate,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(HeroIconSize),
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 16.dp),
+                ) {
+                    Text(
+                        text = item.buildVersion,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontFamily = DisplaySmallEmphasizedFontFamily,
+                        color = contentColor,
+                    )
+                    Text(
+                        text = item.buildDate,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = contentColor.copy(alpha = SecondaryTextAlpha),
+                    )
+                }
+            }
+
+            if (item.status.isNotEmpty() && item.progress == null) {
+                Text(
+                    text = item.status,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = contentColor,
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+            }
+
+            item.progress?.let { UpdateProgress(it, item.status) }
+        }
     }
 }
 
@@ -379,43 +474,7 @@ private fun LatestChanges(
     }
 }
 
-@Composable
-private fun ChangelogStatusText(
-    text: String,
-    isError: Boolean = false,
-) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = if (isError) {
-            MaterialTheme.colorScheme.error
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        modifier = Modifier.padding(top = 12.dp),
-    )
-}
-
-@Composable
-private fun ChangelogButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    FilledTonalButton(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.Description,
-            contentDescription = null,
-            modifier = Modifier.size(ButtonDefaults.IconSize),
-        )
-        Spacer(modifier = Modifier.size(ButtonDefaults.IconSpacing))
-        Text(stringResource(R.string.changelog_view))
-    }
-}
-
-/** The full changelog, opened from [ChangelogButton] and scrolled on its own. */
+/** The full changelog, opened from a changelog row and scrolled on its own. */
 @Composable
 private fun ChangelogBottomSheet(
     subtitle: String,
@@ -671,7 +730,19 @@ private fun CardRow(
     subtitle: String? = null,
     onClick: (() -> Unit)? = null,
     trailingIcon: ImageVector? = null,
+    warning: Boolean = false,
 ) {
+    val iconContainerColor = if (warning) {
+        MaterialTheme.colorScheme.errorContainer
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer
+    }
+    val iconColor = if (warning) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -683,13 +754,13 @@ private fun CardRow(
             modifier = Modifier
                 .size(RowIconContainerSize)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.secondaryContainer),
+                .background(iconContainerColor),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                tint = iconColor,
                 modifier = Modifier.size(RowIconSize),
             )
         }
@@ -725,44 +796,65 @@ private fun CardRow(
 }
 
 @Composable
-private fun ColumnScope.UpdateProgress(progress: ProgressState) {
-    when (progress) {
-        is ProgressState.Determinate -> {
-            LinearWavyProgressIndicator(
-                progress = { progress.percent / 100f },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 32.dp),
-            )
-            val caption = listOf(progress.downloadedSize, progress.eta)
-                .filter { it.isNotEmpty() }
-                .joinToString(" • ")
-            if (caption.isNotEmpty()) {
-                Text(
-                    text = caption,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+private fun UpdateProgress(progress: ProgressState, status: String) {
+    val contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 20.dp),
+    ) {
+        when (progress) {
+            is ProgressState.Determinate -> {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        text = stringResource(
+                            R.string.update_progress_percent,
+                            progress.percent.roundToInt(),
+                        ),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontFamily = DisplaySmallEmphasizedFontFamily,
+                        color = contentColor,
+                    )
+                    if (status.isNotEmpty()) {
+                        Text(
+                            text = status,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = contentColor.copy(alpha = SecondaryTextAlpha),
+                            modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
+                        )
+                    }
+                }
+                LinearWavyProgressIndicator(
+                    progress = { progress.percent / 100f },
                     modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
+                        .fillMaxWidth()
                         .padding(top = 12.dp),
                 )
+                val caption = listOf(progress.downloadedSize, progress.eta)
+                    .filter { it.isNotEmpty() }
+                    .joinToString(" • ")
+                if (caption.isNotEmpty()) {
+                    Text(
+                        text = caption,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = contentColor.copy(alpha = SecondaryTextAlpha),
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
             }
-        }
 
-        ProgressState.Indeterminate -> {
-            LinearWavyProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 32.dp),
-            )
-            Text(
-                text = stringResource(R.string.downloading_installing_caption),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .padding(top = 12.dp),
-            )
+            ProgressState.Indeterminate -> {
+                LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(
+                    text = status.ifEmpty {
+                        stringResource(R.string.downloading_installing_caption)
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = contentColor.copy(alpha = SecondaryTextAlpha),
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
         }
     }
 }
