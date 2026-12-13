@@ -10,6 +10,8 @@ package net.pixelos.ota.ui
 import android.content.Intent
 import android.text.format.DateFormat
 import android.text.format.DateUtils
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -18,23 +20,31 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.NewReleases
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -43,6 +53,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -52,6 +63,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +71,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -84,8 +98,9 @@ private val IconSize = 48.dp
 private val ButtonHeight = 56.dp
 private val CardCornerRadius = 24.dp
 private val CardPadding = 20.dp
-// Keeps the sheet below the status bar on small screens; longer logs scroll.
-private val ChangelogSheetMaxHeight = 520.dp
+private val CardSpacing = 16.dp
+private val RowIconContainerSize = 40.dp
+private val RowIconSize = 20.dp
 
 @Composable
 fun SystemUpdateScreen(
@@ -187,27 +202,6 @@ fun SystemUpdateScreen(
                     )
                 }
 
-                if (showDeviceInfo) {
-                    DeviceInfoText(
-                        modifier = Modifier.padding(
-                            start = HorizontalPadding,
-                            top = 32.dp,
-                            end = HorizontalPadding,
-                        ),
-                    )
-                }
-
-                if (lastCheckedTimestamp > 0) {
-                    LastCheckedText(
-                        timestampMillis = lastCheckedTimestamp,
-                        modifier = Modifier.padding(
-                            start = HorizontalPadding,
-                            top = 24.dp,
-                            end = HorizontalPadding,
-                        ),
-                    )
-                }
-
                 updateItem?.let { item ->
                     UpdateDetails(
                         item = item,
@@ -218,15 +212,15 @@ fun SystemUpdateScreen(
                             end = HorizontalPadding,
                         ),
                     )
-                    Spacer(modifier = Modifier.height(24.dp))
                 }
 
                 // Up to date: still show what the latest build changed.
-                if (updateItem == null && changelogState is ChangelogState.Loaded &&
-                    changelogState.markdown.isNotEmpty()
-                ) {
+                val latestChanges = (changelogState as? ChangelogState.Loaded)
+                    ?.markdown
+                    ?.takeIf { updateItem == null && it.isNotEmpty() }
+                if (latestChanges != null) {
                     LatestChanges(
-                        markdown = changelogState.markdown,
+                        markdown = latestChanges,
                         modifier = Modifier.padding(
                             start = HorizontalPadding,
                             top = 32.dp,
@@ -235,11 +229,26 @@ fun SystemUpdateScreen(
                     )
                 }
 
+                DeviceStatusCard(
+                    showDeviceInfo = showDeviceInfo,
+                    lastCheckedTimestamp = lastCheckedTimestamp,
+                    modifier = Modifier.padding(
+                        start = HorizontalPadding,
+                        // The first card under the headline gets more room.
+                        top = if (updateItem == null && latestChanges == null) {
+                            32.dp
+                        } else {
+                            CardSpacing
+                        },
+                        end = HorizontalPadding,
+                    ),
+                )
+
                 RomInfoCard(
                     info = romInfo,
                     modifier = Modifier.padding(
                         start = HorizontalPadding,
-                        top = 32.dp,
+                        top = CardSpacing,
                         end = HorizontalPadding,
                         bottom = 24.dp,
                     ),
@@ -350,29 +359,20 @@ private fun LatestChanges(
     modifier: Modifier = Modifier,
 ) {
     var showChangelog by remember { mutableStateOf(false) }
-    val title = stringResource(R.string.changelog_latest_title)
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(CardCornerRadius),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Column(modifier = Modifier.padding(CardPadding)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            ChangelogButton(
-                onClick = { showChangelog = true },
-                modifier = Modifier.padding(top = 16.dp),
-            )
-        }
+    InfoCard(modifier = modifier) {
+        CardRow(
+            icon = Icons.Outlined.NewReleases,
+            title = stringResource(R.string.changelog_latest_title),
+            subtitle = stringResource(R.string.changelog_latest_summary),
+            onClick = { showChangelog = true },
+            trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+        )
     }
 
     if (showChangelog) {
         ChangelogBottomSheet(
-            subtitle = title,
+            subtitle = DeviceInfoUtils.buildVersion,
             markdown = markdown,
             onDismiss = { showChangelog = false },
         )
@@ -422,32 +422,48 @@ private fun ChangelogBottomSheet(
     markdown: String,
     onDismiss: () -> Unit,
 ) {
+    // Open straight to full height: a changelog is read, not peeked at.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = HorizontalPadding, end = HorizontalPadding, bottom = 24.dp),
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = stringResource(R.string.changelog_sheet_title),
                 style = MaterialTheme.typography.headlineSmall,
                 fontFamily = DisplaySmallEmphasizedFontFamily,
                 color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = HorizontalPadding),
             )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = 4.dp),
+            if (subtitle.isNotEmpty()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(
+                        start = HorizontalPadding,
+                        top = 4.dp,
+                        end = HorizontalPadding,
+                    ),
+                )
+            }
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(top = 16.dp),
             )
             Column(
                 modifier = Modifier
-                    .padding(top = 16.dp)
-                    .heightIn(max = ChangelogSheetMaxHeight)
-                    .verticalScroll(rememberScrollState()),
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(
+                        start = HorizontalPadding,
+                        top = 16.dp,
+                        end = HorizontalPadding,
+                        bottom = 32.dp,
+                    ),
             ) {
                 MarkdownText(
                     markdown = markdown,
@@ -475,102 +491,235 @@ private fun RomInfoCard(
             )
         }
     }
+    val hasContent = info.maintainer.isNotBlank() || info.notice.isNotBlank() ||
+            info.donateUrl.isNotBlank() || info.links.isNotEmpty()
+    // The installed build and kernel moved to DeviceStatusCard, so a feed
+    // without an info file leaves nothing to show here.
+    if (!hasContent) return
+
+    InfoCard(
+        modifier = modifier,
+        title = stringResource(R.string.rom_info_title),
+    ) {
+        if (info.maintainer.isNotBlank()) {
+            val hasUrl = info.maintainerUrl.isNotBlank()
+            CardRow(
+                icon = Icons.Outlined.Person,
+                title = stringResource(R.string.rom_info_maintainer),
+                subtitle = info.maintainer,
+                onClick = if (hasUrl) {
+                    { openUrl(info.maintainerUrl) }
+                } else {
+                    null
+                },
+                trailingIcon = if (hasUrl) Icons.AutoMirrored.Outlined.OpenInNew else null,
+            )
+        }
+
+        info.links.forEach { link ->
+            CardRow(
+                icon = Icons.Outlined.Link,
+                title = link.title,
+                onClick = { openUrl(link.url) },
+                trailingIcon = Icons.AutoMirrored.Outlined.OpenInNew,
+            )
+        }
+
+        if (info.notice.isNotBlank()) {
+            MarkdownText(
+                markdown = info.notice,
+                modifier = Modifier.padding(horizontal = CardPadding, vertical = 8.dp),
+            )
+        }
+
+        if (info.donateUrl.isNotBlank()) {
+            FilledTonalButton(
+                onClick = { openUrl(info.donateUrl) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = CardPadding, top = 8.dp, end = CardPadding, bottom = 12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Favorite,
+                    contentDescription = null,
+                    modifier = Modifier.size(ButtonDefaults.IconSize),
+                )
+                Spacer(modifier = Modifier.size(ButtonDefaults.IconSpacing))
+                Text(stringResource(R.string.rom_info_donate))
+            }
+        }
+    }
+}
+
+/**
+ * What is running now: the Android version and security patch, the build and
+ * kernel, and when the feed was last read.
+ */
+@Composable
+private fun DeviceStatusCard(
+    showDeviceInfo: Boolean,
+    lastCheckedTimestamp: Long,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val locale = remember(context, configuration.locales) { StringUtil.getCurrentLocale(context) }
+    val securityPatch = remember(locale) {
+        runCatching {
+            StringUtil.formatSecurityPatchFullDate(context, DeviceInfoUtils.buildSecurityPatch)
+        }.getOrDefault(DeviceInfoUtils.buildSecurityPatch)
+    }
     // ro.custom.version is the full build name, date included.
     val installedBuild = DeviceInfoUtils.buildVersion
     val kernel = remember { System.getProperty("os.version").orEmpty() }
+    val lastChecked = remember(lastCheckedTimestamp) {
+        if (lastCheckedTimestamp <= 0) {
+            ""
+        } else {
+            val date = DateUtils.formatDateTime(
+                context,
+                lastCheckedTimestamp,
+                DateUtils.FORMAT_SHOW_DATE or
+                        DateUtils.FORMAT_ABBREV_MONTH or
+                        DateUtils.FORMAT_NO_YEAR,
+            )
+            val time = DateFormat.getTimeFormat(context).format(Date(lastCheckedTimestamp))
+            "$date, $time"
+        }
+    }
 
+    InfoCard(
+        modifier = modifier,
+        title = stringResource(R.string.device_status_title),
+    ) {
+        if (showDeviceInfo) {
+            CardRow(
+                icon = Icons.Outlined.Android,
+                title = stringResource(R.string.device_status_android_version),
+                subtitle = DeviceInfoUtils.androidVersion,
+            )
+            CardRow(
+                icon = Icons.Outlined.Security,
+                title = stringResource(R.string.device_status_security_update),
+                subtitle = securityPatch,
+            )
+        }
+        if (installedBuild.isNotEmpty()) {
+            CardRow(
+                icon = Icons.Outlined.PhoneAndroid,
+                title = stringResource(R.string.device_status_build),
+                subtitle = installedBuild,
+            )
+        }
+        if (kernel.isNotEmpty()) {
+            CardRow(
+                icon = Icons.Outlined.Memory,
+                title = stringResource(R.string.device_status_kernel),
+                subtitle = kernel,
+            )
+        }
+        if (lastChecked.isNotEmpty()) {
+            CardRow(
+                icon = Icons.Outlined.Schedule,
+                title = stringResource(R.string.device_status_last_checked),
+                subtitle = lastChecked,
+            )
+        }
+    }
+}
+
+/** A rounded card holding [CardRow]s, with an optional small section title. */
+@Composable
+private fun InfoCard(
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(CardCornerRadius),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Column(modifier = Modifier.padding(CardPadding)) {
-            if (info.maintainer.isNotBlank()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Outlined.Person,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    val maintainerText = stringResource(
-                        R.string.rom_info_maintained_by, info.maintainer,
-                    )
-                    if (info.maintainerUrl.isNotBlank()) {
-                        TextButton(onClick = { openUrl(info.maintainerUrl) }) {
-                            Text(
-                                text = maintainerText,
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = maintainerText,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(start = 12.dp),
-                        )
-                    }
-                }
-            }
-
-            if (info.notice.isNotBlank()) {
-                MarkdownText(
-                    markdown = info.notice,
-                    modifier = Modifier.padding(top = 8.dp),
+        Column(modifier = Modifier.padding(vertical = 8.dp)) {
+            title?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(
+                        start = CardPadding,
+                        top = 12.dp,
+                        end = CardPadding,
+                        bottom = 4.dp,
+                    ),
                 )
             }
+            content()
+        }
+    }
+}
 
-            if (installedBuild.isNotEmpty()) {
+/**
+ * One line of a card: an icon in a tonal circle, a title with an optional
+ * value under it and, when it does something, a trailing hint. The whole row
+ * is the touch target, edge to edge of the card.
+ */
+@Composable
+private fun CardRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    onClick: (() -> Unit)? = null,
+    trailingIcon: ImageVector? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = CardPadding, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(RowIconContainerSize)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(RowIconSize),
+            )
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 16.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (!subtitle.isNullOrEmpty()) {
                 Text(
-                    text = stringResource(R.string.rom_info_installed_build, installedBuild),
+                    text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 12.dp),
                 )
             }
-            if (kernel.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.rom_info_kernel, kernel),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-
-            if (info.donateUrl.isNotBlank()) {
-                FilledTonalButton(
-                    onClick = { openUrl(info.donateUrl) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 16.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Favorite,
-                        contentDescription = null,
-                        modifier = Modifier.size(ButtonDefaults.IconSize),
-                    )
-                    Spacer(modifier = Modifier.size(ButtonDefaults.IconSpacing))
-                    Text(stringResource(R.string.rom_info_donate))
-                }
-            }
-
-            info.links.forEach { link ->
-                TextButton(
-                    onClick = { openUrl(link.url) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = link.title,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
+        }
+        trailingIcon?.let {
+            Icon(
+                imageVector = it,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(start = 12.dp)
+                    .size(RowIconSize),
+            )
         }
     }
 }
@@ -817,56 +966,6 @@ private fun CheckForUpdateButton(
             )
         }
     }
-}
-
-@Composable
-private fun DeviceInfoText(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val locale = remember(context, configuration.locales) { StringUtil.getCurrentLocale(context) }
-    val securityPatch = remember(locale) {
-        runCatching {
-            StringUtil.formatSecurityPatchFullDate(context, DeviceInfoUtils.buildSecurityPatch)
-        }.getOrDefault(DeviceInfoUtils.buildSecurityPatch)
-    }
-
-    Column(modifier = modifier) {
-        InfoLine(stringResource(R.string.header_android_version_full, DeviceInfoUtils.androidVersion))
-        InfoLine(stringResource(R.string.header_security_update_full, securityPatch))
-    }
-}
-
-@Composable
-private fun LastCheckedText(
-    timestampMillis: Long,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    val dateText = remember(timestampMillis) {
-        val date = DateUtils.formatDateTime(
-            context,
-            timestampMillis,
-            DateUtils.FORMAT_SHOW_DATE or
-                    DateUtils.FORMAT_ABBREV_MONTH or
-                    DateUtils.FORMAT_NO_YEAR,
-        )
-        val time = DateFormat.getTimeFormat(context).format(Date(timestampMillis))
-        "$date ($time)"
-    }
-
-    Column(modifier = modifier) {
-        InfoLine(stringResource(R.string.header_last_check))
-        InfoLine(dateText)
-    }
-}
-
-@Composable
-private fun InfoLine(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-    )
 }
 
 @UiModePreviews

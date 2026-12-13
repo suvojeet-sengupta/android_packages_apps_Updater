@@ -82,6 +82,15 @@
     <string name="changelog_latest_title">Latest changes</string>
     <string name="changelog_view">View changelog</string>
     <string name="changelog_sheet_title">What\'s new</string>
+    <string name="changelog_latest_summary">See what changed in this build</string>
+    <string name="device_status_title">This device</string>
+    <string name="device_status_android_version">Android version</string>
+    <string name="device_status_security_update">Security update</string>
+    <string name="device_status_build">Build</string>
+    <string name="device_status_kernel">Kernel</string>
+    <string name="device_status_last_checked">Last checked</string>
+    <string name="rom_info_title">About this ROM</string>
+    <string name="rom_info_maintainer">Maintainer</string>
     <string name="rom_info_maintained_by">Maintained by %1$s</string>
     <string name="rom_info_donate">Donate</string>
     <string name="rom_info_installed_build">Installed build: %1$s</string>
