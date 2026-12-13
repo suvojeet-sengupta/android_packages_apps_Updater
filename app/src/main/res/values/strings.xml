@@ -80,6 +80,8 @@
     <string name="changelog_failed">Recent changes are temporarily unavailable.</string>
     <string name="changelog_empty">No changelog was provided for this build.</string>
     <string name="changelog_latest_title">Latest changes</string>
+    <string name="changelog_view">View changelog</string>
+    <string name="changelog_sheet_title">What\'s new</string>
     <string name="rom_info_maintained_by">Maintained by %1$s</string>
     <string name="rom_info_donate">Donate</string>
     <string name="rom_info_installed_build">Installed build: %1$s</string>

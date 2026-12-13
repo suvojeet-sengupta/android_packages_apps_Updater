@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 
 package net.pixelos.ota.ui
 
@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,13 +32,16 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
@@ -78,6 +82,10 @@ private val ContentMaxWidth = 560.dp
 private val HorizontalPadding = 24.dp
 private val IconSize = 48.dp
 private val ButtonHeight = 56.dp
+private val CardCornerRadius = 24.dp
+private val CardPadding = 20.dp
+// Keeps the sheet below the status bar on small screens; longer logs scroll.
+private val ChangelogSheetMaxHeight = 520.dp
 
 @Composable
 fun SystemUpdateScreen(
@@ -204,7 +212,11 @@ fun SystemUpdateScreen(
                     UpdateDetails(
                         item = item,
                         changelogState = changelogState,
-                        modifier = Modifier.padding(horizontal = HorizontalPadding),
+                        modifier = Modifier.padding(
+                            start = HorizontalPadding,
+                            top = 32.dp,
+                            end = HorizontalPadding,
+                        ),
                     )
                     Spacer(modifier = Modifier.height(24.dp))
                 }
@@ -243,77 +255,92 @@ private fun UpdateDetails(
     changelogState: ChangelogState,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier) {
-        item.progress?.let { progress ->
-            UpdateProgress(progress)
-        }
+    var showChangelog by remember { mutableStateOf(false) }
+    val changelogMarkdown = (changelogState as? ChangelogState.Loaded)
+        ?.markdown
+        ?.takeIf { it.isNotEmpty() }
+    val buildLabel = "${item.buildVersion} • ${item.buildDate}"
+    val showsInstallInfo = item.progress == null &&
+            item.actions.primary.type in setOf(
+        UpdateActionType.START_DOWNLOAD,
+        UpdateActionType.START_INSTALL,
+    )
 
-        Text(
-            text = "${item.buildVersion} - ${item.buildDate}",
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(top = 32.dp),
-        )
-
-        when (changelogState) {
-            ChangelogState.Idle -> Unit
-            ChangelogState.Loading -> Text(
-                text = stringResource(R.string.changelog_loading),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-            ChangelogState.Error -> Text(
-                text = stringResource(R.string.changelog_failed),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-            is ChangelogState.Loaded -> if (changelogState.markdown.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.changelog_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-            } else {
-                MarkdownText(
-                    markdown = changelogState.markdown,
-                    modifier = Modifier.padding(top = 12.dp),
-                )
+    // One card per offered update, styled like the ROM info card below it.
+    // The changelog sits behind a button so a long one doesn't push the
+    // update details and actions off the screen.
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(CardCornerRadius),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(modifier = Modifier.padding(CardPadding)) {
+            item.progress?.let { progress ->
+                UpdateProgress(progress)
+                Spacer(modifier = Modifier.height(20.dp))
             }
-        }
 
-        val showsInstallInfo = item.progress == null &&
-                item.actions.primary.type in setOf(
-            UpdateActionType.START_DOWNLOAD,
-            UpdateActionType.START_INSTALL,
-        )
-        if (showsInstallInfo) {
-            if (item.fileSize.isNotEmpty()) {
+            Text(
+                text = buildLabel,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+
+            if (showsInstallInfo && item.fileSize.isNotEmpty()) {
                 Text(
                     text = stringResource(R.string.list_update_size, item.fileSize),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(top = 16.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
 
-            Row(modifier = Modifier.padding(top = 24.dp)) {
-                Icon(
-                    imageVector = Icons.Outlined.Info,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            when (changelogState) {
+                ChangelogState.Idle -> Unit
+                ChangelogState.Loading ->
+                    ChangelogStatusText(stringResource(R.string.changelog_loading))
+                ChangelogState.Error -> ChangelogStatusText(
+                    text = stringResource(R.string.changelog_failed),
+                    isError = true,
                 )
-                Text(
-                    text = stringResource(R.string.metered_warning_footnote),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 8.dp),
-                )
+                is ChangelogState.Loaded -> if (changelogMarkdown == null) {
+                    ChangelogStatusText(stringResource(R.string.changelog_empty))
+                } else {
+                    ChangelogButton(
+                        onClick = { showChangelog = true },
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                }
+            }
+
+            if (showsInstallInfo) {
+                Row(
+                    modifier = Modifier.padding(top = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = stringResource(R.string.metered_warning_footnote),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
             }
         }
+    }
+
+    if (showChangelog && changelogMarkdown != null) {
+        ChangelogBottomSheet(
+            subtitle = buildLabel,
+            markdown = changelogMarkdown,
+            onDismiss = { showChangelog = false },
+        )
     }
 }
 
@@ -322,16 +349,112 @@ private fun LatestChanges(
     markdown: String,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier) {
-        Text(
-            text = stringResource(R.string.changelog_latest_title),
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        MarkdownText(
+    var showChangelog by remember { mutableStateOf(false) }
+    val title = stringResource(R.string.changelog_latest_title)
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(CardCornerRadius),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(modifier = Modifier.padding(CardPadding)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            ChangelogButton(
+                onClick = { showChangelog = true },
+                modifier = Modifier.padding(top = 16.dp),
+            )
+        }
+    }
+
+    if (showChangelog) {
+        ChangelogBottomSheet(
+            subtitle = title,
             markdown = markdown,
-            modifier = Modifier.padding(top = 12.dp),
+            onDismiss = { showChangelog = false },
         )
+    }
+}
+
+@Composable
+private fun ChangelogStatusText(
+    text: String,
+    isError: Boolean = false,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (isError) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        modifier = Modifier.padding(top = 12.dp),
+    )
+}
+
+@Composable
+private fun ChangelogButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Description,
+            contentDescription = null,
+            modifier = Modifier.size(ButtonDefaults.IconSize),
+        )
+        Spacer(modifier = Modifier.size(ButtonDefaults.IconSpacing))
+        Text(stringResource(R.string.changelog_view))
+    }
+}
+
+/** The full changelog, opened from [ChangelogButton] and scrolled on its own. */
+@Composable
+private fun ChangelogBottomSheet(
+    subtitle: String,
+    markdown: String,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = HorizontalPadding, end = HorizontalPadding, bottom = 24.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.changelog_sheet_title),
+                style = MaterialTheme.typography.headlineSmall,
+                fontFamily = DisplaySmallEmphasizedFontFamily,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Column(
+                modifier = Modifier
+                    .padding(top = 16.dp)
+                    .heightIn(max = ChangelogSheetMaxHeight)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                MarkdownText(
+                    markdown = markdown,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 }
 
@@ -358,10 +481,10 @@ private fun RomInfoCard(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(CardCornerRadius),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
+        Column(modifier = Modifier.padding(CardPadding)) {
             if (info.maintainer.isNotBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
