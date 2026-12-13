@@ -28,13 +28,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -42,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +65,7 @@ import com.android.settingslib.spa.debug.UiModePreviews
 import com.android.settingslib.spa.framework.theme.SettingsTheme
 import net.pixelos.ota.R
 import net.pixelos.ota.data.ChangelogState
+import net.pixelos.ota.data.RomInfo
 import net.pixelos.ota.deviceinfo.DeviceInfoUtils
 import net.pixelos.ota.updates.action.UpdateAction
 import net.pixelos.ota.updates.action.UpdateActionType
@@ -88,6 +95,7 @@ fun SystemUpdateScreen(
     modifier: Modifier = Modifier,
     updateItem: UpdateItemState? = null,
     changelogState: ChangelogState = ChangelogState.Idle,
+    romInfo: RomInfo = RomInfo(),
     onUpdateAction: (UpdateAction) -> Unit = {},
 ) {
     // The bottom bar only offers a check while no update is displayed.
@@ -200,6 +208,30 @@ fun SystemUpdateScreen(
                     )
                     Spacer(modifier = Modifier.height(24.dp))
                 }
+
+                // Up to date: still show what the latest build changed.
+                if (updateItem == null && changelogState is ChangelogState.Loaded &&
+                    changelogState.markdown.isNotEmpty()
+                ) {
+                    LatestChanges(
+                        markdown = changelogState.markdown,
+                        modifier = Modifier.padding(
+                            start = HorizontalPadding,
+                            top = 32.dp,
+                            end = HorizontalPadding,
+                        ),
+                    )
+                }
+
+                RomInfoCard(
+                    info = romInfo,
+                    modifier = Modifier.padding(
+                        start = HorizontalPadding,
+                        top = 32.dp,
+                        end = HorizontalPadding,
+                        bottom = 24.dp,
+                    ),
+                )
             }
         }
     }
@@ -280,6 +312,141 @@ private fun UpdateDetails(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 8.dp),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LatestChanges(
+    markdown: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = stringResource(R.string.changelog_latest_title),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        MarkdownText(
+            markdown = markdown,
+            modifier = Modifier.padding(top = 12.dp),
+        )
+    }
+}
+
+/**
+ * The installed build, the kernel and what the maintainer publishes in the
+ * feed's info file: their name, a donation button, links and a notice.
+ */
+@Composable
+private fun RomInfoCard(
+    info: RomInfo,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val openUrl: (String) -> Unit = { url ->
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+    // ro.custom.version is the full build name, date included.
+    val installedBuild = DeviceInfoUtils.buildVersion
+    val kernel = remember { System.getProperty("os.version").orEmpty() }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(modifier = Modifier.padding(20.dp)) {
+            if (info.maintainer.isNotBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Outlined.Person,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    val maintainerText = stringResource(
+                        R.string.rom_info_maintained_by, info.maintainer,
+                    )
+                    if (info.maintainerUrl.isNotBlank()) {
+                        TextButton(onClick = { openUrl(info.maintainerUrl) }) {
+                            Text(
+                                text = maintainerText,
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = maintainerText,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(start = 12.dp),
+                        )
+                    }
+                }
+            }
+
+            if (info.notice.isNotBlank()) {
+                MarkdownText(
+                    markdown = info.notice,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+
+            if (installedBuild.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.rom_info_installed_build, installedBuild),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+            if (kernel.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.rom_info_kernel, kernel),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+
+            if (info.donateUrl.isNotBlank()) {
+                FilledTonalButton(
+                    onClick = { openUrl(info.donateUrl) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Favorite,
+                        contentDescription = null,
+                        modifier = Modifier.size(ButtonDefaults.IconSize),
+                    )
+                    Spacer(modifier = Modifier.size(ButtonDefaults.IconSpacing))
+                    Text(stringResource(R.string.rom_info_donate))
+                }
+            }
+
+            info.links.forEach { link ->
+                TextButton(
+                    onClick = { openUrl(link.url) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = link.title,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
     }

@@ -13,6 +13,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import net.pixelos.ota.data.AppStateRepository
 import net.pixelos.ota.data.ChangelogRepository
+import net.pixelos.ota.data.RomInfoRepository
 import net.pixelos.ota.data.UpdatesRepository
 import net.pixelos.ota.data.UserPreferencesRepository
 import net.pixelos.ota.data.source.local.UpdatesDatabase
@@ -37,6 +38,7 @@ class UpdaterApplication : Application() {
     val notificationHelper by lazy { NotificationHelper(applicationContext) }
     val appStateRepository by lazy { AppStateRepository(applicationContext) }
     val changelogRepository by lazy { ChangelogRepository(applicationContext) }
+    val romInfoRepository by lazy { RomInfoRepository(applicationContext) }
     val userPreferencesRepository by lazy { UserPreferencesRepository(applicationContext) }
     val updatesRepository by lazy {
         UpdatesRepository(

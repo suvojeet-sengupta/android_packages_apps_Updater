@@ -34,14 +34,14 @@ class ChangelogRepository(private val context: Context) {
     @Volatile
     private var cachedMarkdown: String? = null
 
-    suspend fun fetchChangelog(): String = withContext(Dispatchers.IO) {
+    suspend fun fetchChangelog(refresh: Boolean = false): String = withContext(Dispatchers.IO) {
         val device = DeviceInfoUtils.device
         val branch = DeviceInfoUtils.otaBranch
         require(device.isNotBlank()) { "Missing ro.custom.device" }
         require(branch.isNotBlank()) { "Missing net.pixelos.version" }
 
         val key = "$branch/$device"
-        if (cachedKey == key) {
+        if (!refresh && cachedKey == key) {
             cachedMarkdown?.let { return@withContext it }
         }
 
@@ -59,11 +59,13 @@ class ChangelogRepository(private val context: Context) {
             if (contentLength > MAX_RESPONSE_BYTES) {
                 throw IOException("Changelog is too large: $contentLength bytes")
             }
-            val bytes = body.source().readByteArray(MAX_RESPONSE_BYTES + 1)
-            if (bytes.size > MAX_RESPONSE_BYTES) {
+            // readByteArray(n) wants exactly n bytes and throws on a shorter
+            // file; request() reads up to n and says whether there was more.
+            val source = body.source()
+            if (source.request(MAX_RESPONSE_BYTES + 1)) {
                 throw IOException("Changelog exceeds $MAX_RESPONSE_BYTES bytes")
             }
-            bytes.decodeToString().trim()
+            source.buffer.readByteArray().decodeToString().trim()
         }
 
         cachedKey = key

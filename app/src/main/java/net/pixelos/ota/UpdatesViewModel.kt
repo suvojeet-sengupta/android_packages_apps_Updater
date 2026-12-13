@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import net.pixelos.ota.data.ChangelogState
+import net.pixelos.ota.data.RomInfo
 import net.pixelos.ota.data.Update
 import net.pixelos.ota.updatescheck.UpdatesCheckModel
 import net.pixelos.ota.updatescheck.UpdatesCheckState
@@ -35,6 +36,7 @@ class UpdatesViewModel(
         val lastCheckedTimestamp: Long = 0L,
         val hasUpdateCheckFailed: Boolean = false,
         val changelogState: ChangelogState = ChangelogState.Idle,
+        val romInfo: RomInfo = RomInfo(),
     ) {
         val updatesCheckModel = UpdatesCheckModel(
             state = when {
@@ -56,8 +58,10 @@ class UpdatesViewModel(
     private val repository = updaterApplication.updatesRepository
     private val appStateRepository = updaterApplication.appStateRepository
     private val changelogRepository = updaterApplication.changelogRepository
+    private val romInfoRepository = updaterApplication.romInfoRepository
     private val networkMonitor = updaterApplication.networkMonitor
     private var changelogJob: Job? = null
+    private var romInfoJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -69,11 +73,6 @@ class UpdatesViewModel(
         viewModelScope.launch {
             repository.observeLocalUpdates().collect { updates ->
                 _uiState.update { it.copy(updates = updates) }
-                // The screen shows downloaded and installing updates too,
-                // not only ones from the feed.
-                if (updates.isNotEmpty()) {
-                    loadChangelog()
-                }
             }
         }
 
@@ -82,6 +81,12 @@ class UpdatesViewModel(
                 .distinctUntilChangedBy { it.isOnline }
                 .collect { networkState ->
                     _uiState.update { it.copy(isOnline = networkState.isOnline) }
+                    // The changelog and the maintainer's info show on every
+                    // screen, with or without an update; retry once online.
+                    if (networkState.isOnline) {
+                        loadChangelog()
+                        loadRomInfo()
+                    }
                 }
         }
     }
@@ -102,9 +107,10 @@ class UpdatesViewModel(
                     appStateRepository.setLastCheckedTimestamp(fetchedAt)
                 }
                 _uiState.update { it.copy(isCheckingForUpdates = false) }
-                if (_uiState.value.updates.isNotEmpty()) {
-                    loadChangelog()
-                }
+                // A check may find a new build: read its changelog and the
+                // info again instead of keeping what was loaded before.
+                loadChangelog(force = true)
+                loadRomInfo(force = true)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to fetch updates", e)
                 _uiState.update {
@@ -117,21 +123,40 @@ class UpdatesViewModel(
         }
     }
 
-    private fun loadChangelog() {
+    private fun loadChangelog(force: Boolean = false) {
         if (changelogJob?.isActive == true ||
-            _uiState.value.changelogState is ChangelogState.Loaded
+            (!force && _uiState.value.changelogState is ChangelogState.Loaded)
         ) {
             return
         }
         changelogJob = viewModelScope.launch {
-            _uiState.update { it.copy(changelogState = ChangelogState.Loading) }
+            // A refresh keeps the changelog on screen until the new one is in.
+            if (_uiState.value.changelogState !is ChangelogState.Loaded) {
+                _uiState.update { it.copy(changelogState = ChangelogState.Loading) }
+            }
             val state = try {
-                ChangelogState.Loaded(changelogRepository.fetchChangelog())
+                ChangelogState.Loaded(changelogRepository.fetchChangelog(refresh = force))
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to fetch changelog", e)
-                ChangelogState.Error
+                // A failed refresh keeps the changelog that was loaded.
+                _uiState.value.changelogState as? ChangelogState.Loaded ?: ChangelogState.Error
             }
             _uiState.update { it.copy(changelogState = state) }
+        }
+    }
+
+    private fun loadRomInfo(force: Boolean = false) {
+        if (romInfoJob?.isActive == true || (!force && !_uiState.value.romInfo.isEmpty)) {
+            return
+        }
+        romInfoJob = viewModelScope.launch {
+            try {
+                val info = romInfoRepository.fetchRomInfo()
+                _uiState.update { it.copy(romInfo = info) }
+            } catch (e: Exception) {
+                // Keep whatever was shown before; the info is optional.
+                Log.e(TAG, "Failed to fetch ROM info", e)
+            }
         }
     }
 }

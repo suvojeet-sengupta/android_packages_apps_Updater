@@ -213,6 +213,7 @@ private fun UpdatesScaffoldContent(
         onPreferencesClick = onPreferencesClick,
         updateItem = if (isBusy) null else activeItem,
         changelogState = uiState.changelogState,
+        romInfo = uiState.romInfo,
         onUpdateAction = { action ->
             val item = activeItem
             val controller = updaterController
